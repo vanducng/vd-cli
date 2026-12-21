@@ -532,10 +532,6 @@ func wireCodexNotify(cmd *cobra.Command, manifestHooks []claudeconfig.Hook, dest
 }
 
 func dryRunCodexHooks(cmd *cobra.Command, manifestHooks []claudeconfig.Hook) error {
-	files := codexHookFiles(manifestHooks)
-	if len(files) == 0 {
-		return nil
-	}
 	codexDest, err := claudeconfig.CodexHooksDest()
 	if err != nil {
 		return err
@@ -544,24 +540,36 @@ func dryRunCodexHooks(cmd *cobra.Command, manifestHooks []claudeconfig.Hook) err
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "would install Codex hooks to %s\n", codexDest)
-	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "would register Codex hooks in hooks.json (contents omitted)")
 	s, err := claudeconfig.ReadSettingsAt(codexPath)
 	if err != nil {
 		return fmt.Errorf("read codex hooks.json: %w", err)
 	}
+	files := expandCodexHookFiles(manifestHooks, s)
+	if len(files) == 0 {
+		return nil
+	}
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "would install Codex hooks to %s\n", codexDest)
+	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "would register Codex hooks in hooks.json (contents omitted)")
 	claudeconfig.RegisterCodexHooks(s, manifestHooks, codexDest)
 	return claudeconfig.WriteSettings(s, claudeconfig.WriteOptions{Path: codexPath, DryRun: true})
 }
 
 func installCodexHooks(cmd *cobra.Command, srcDir string, manifestHooks []claudeconfig.Hook) error {
-	files := codexHookFiles(manifestHooks)
-	if len(files) == 0 {
-		return nil
-	}
 	codexDest, err := claudeconfig.CodexHooksDest()
 	if err != nil {
 		return err
+	}
+	codexPath, err := claudeconfig.CodexHooksPath()
+	if err != nil {
+		return err
+	}
+	s, err := claudeconfig.ReadSettingsAt(codexPath)
+	if err != nil {
+		return fmt.Errorf("read codex hooks.json: %w", err)
+	}
+	files := expandCodexHookFiles(manifestHooks, s)
+	if len(files) == 0 {
+		return nil
 	}
 	results, err := hooks.InstallFrom(srcDir, codexDest, files)
 	if err != nil {
@@ -574,14 +582,6 @@ func installCodexHooks(cmd *cobra.Command, srcDir string, manifestHooks []claude
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Codex hooks installed to %s\n", codexDest)
 	}
 
-	codexPath, err := claudeconfig.CodexHooksPath()
-	if err != nil {
-		return err
-	}
-	s, err := claudeconfig.ReadSettingsAt(codexPath)
-	if err != nil {
-		return fmt.Errorf("read codex hooks.json: %w", err)
-	}
 	claudeconfig.RegisterCodexHooks(s, manifestHooks, codexDest)
 	if err := claudeconfig.WriteSettings(s, claudeconfig.WriteOptions{Path: codexPath}); err != nil {
 		return fmt.Errorf("register Codex hooks in hooks.json: %w", err)
@@ -593,18 +593,39 @@ func installCodexHooks(cmd *cobra.Command, srcDir string, manifestHooks []claude
 }
 
 func codexHookFiles(manifestHooks []claudeconfig.Hook) []string {
+	return expandCodexHookFiles(manifestHooks, nil)
+}
+
+// expandCodexHookFiles returns files for codex.* events (plus libs), and also
+// any other manifest file that existing hooks.json already references. That
+// heals machines where hooks.json points at ~/.codex/hooks/<file> but the
+// file was never installed because the manifest only declared the Claude event.
+func expandCodexHookFiles(manifestHooks []claudeconfig.Hook, existing *claudeconfig.Settings) []string {
 	needed := make(map[string]bool)
+	hasCodexEvent := false
 	for _, h := range manifestHooks {
 		if _, ok := claudeconfig.CodexEventName(h.Event); ok {
 			needed[h.File] = true
+			hasCodexEvent = true
+		}
+	}
+	manifestSet := make(map[string]bool, len(manifestHooks))
+	for _, f := range hooks.Files(manifestHooks) {
+		manifestSet[f] = true
+	}
+	for _, rel := range claudeconfig.HookFilesReferenced(existing) {
+		if manifestSet[rel] {
+			needed[rel] = true
 		}
 	}
 	if len(needed) == 0 {
 		return nil
 	}
-	for _, h := range manifestHooks {
-		if h.Lib {
-			needed[h.File] = true
+	if hasCodexEvent {
+		for _, h := range manifestHooks {
+			if h.Lib {
+				needed[h.File] = true
+			}
 		}
 	}
 

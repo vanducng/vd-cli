@@ -482,7 +482,7 @@ Install and manage hooks from a **local manifest** — `<repo-root>/hooks/hooks.
 vd install hooks [--root <repo>] [--dry-run]
 ```
 
-Reads `<root>/hooks/hooks.toml`, copies each listed file into `~/.claude/hooks/` (backing up a differing existing file first), and registers the non-`lib` Claude entries in `~/.claude/settings.json`. Manifest entries with `event = "codex.UserPromptSubmit"` are copied to `~/.codex/hooks/` with their `lib` files and registered in `~/.codex/hooks.json`. Run it from the repo holding your manifest, or point at it with `--root`:
+Reads `<root>/hooks/hooks.toml`, copies each listed file into `~/.claude/hooks/` (backing up a differing existing file first), and registers the non-`lib` Claude entries in `~/.claude/settings.json`. Manifest entries with a `codex.*` event (except `codex.notify`) are copied to `~/.codex/hooks/` with their `lib` files and registered in `~/.codex/hooks.json`. Install also copies any other manifest file that the existing `hooks.json` already references, so a Codex config that points at a Claude-only hook file does not leave a missing-script PreToolUse block. Run it from the repo holding your manifest, or point at it with `--root`:
 
 ```sh
 vd install hooks --root ~/skills            # install the hooks defined in ~/skills/hooks/
@@ -512,8 +512,8 @@ lib  = true                                # copied only, never registered (supp
 ```
 
 - **Runtimes:** `python3` (stdlib), `uv` (registered as `uv run "<file>"` — for hooks with PEP 723 inline deps; requires [uv](https://github.com/astral-sh/uv) on `PATH`, so only depend on it if a hook uses it), `node`, or empty (run the file directly via its shebang).
-- **Events:** the standard Claude events (`SessionStart`, `Stop`, `Notification`, `PreToolUse`, `PostToolUse`, `SubagentStart`, `SubagentStop`, `UserPromptSubmit`, `PreCompact`, …) plus pseudo-events: `statusLine` (Claude status line), **`codex.UserPromptSubmit`** (Codex prompt context), and **`codex.notify`** (Codex `notify` program). Unknown events **and** unknown TOML fields are rejected.
-- **Codex context (`codex.UserPromptSubmit`):** registers the hook in `~/.codex/hooks.json` and copies the hook plus manifest `lib` files to `~/.codex/hooks/`. Use it for the VD context injector, e.g. `file = "dev-rules-reminder.py"`, `runtime = "python3"`, `event = "codex.UserPromptSubmit"`.
+- **Events:** the standard Claude events (`SessionStart`, `Stop`, `Notification`, `PreToolUse`, `PostToolUse`, `SubagentStart`, `SubagentStop`, `UserPromptSubmit`, `PreCompact`, …) plus pseudo-events: `statusLine` (Claude status line), **`codex.<Event>`** (same event names under Codex `hooks.json`), and **`codex.notify`** (Codex `notify` program). Unknown events **and** unknown TOML fields are rejected.
+- **Codex hooks (`codex.<Event>`):** registers the hook in `~/.codex/hooks.json` and copies the hook plus manifest `lib` files to `~/.codex/hooks/`. Mirror a Claude hook with a second `[[hook]]` row, e.g. `event = "codex.PreToolUse"` next to `event = "PreToolUse"`, or `event = "codex.UserPromptSubmit"` for the VD context injector.
 - **Codex (`codex.notify`):** an entry with `event = "codex.notify"` installs the file like any other hook (into `~/.claude/hooks/`) but registers it in `~/.codex/config.toml` as the `notify` program (absolute path — Codex execs directly, no `$HOME` expansion). One file serves both agents. Any prior `notify` is replaced and reported, so you can chain it via your notifier's env (e.g. `CODEX_NOTIFY_FORWARD`). Example: `file = "agent-notify.py"`, `runtime = "python3"`, `event = "codex.notify"`, `args = ["codex"]`.
 - **Registered command:** `<runtime> "$HOME/.claude/hooks/<file>" <args…>` — `$HOME` stays literal; args with shell metacharacters are quoted. `runtime = "uv"` expands to the two-token prefix `uv run`.
 - The manifest is the only hook source: `[hooks].source` in `skills.toml` accepts only `local`.

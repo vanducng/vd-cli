@@ -408,3 +408,36 @@ func TestWireCodexNotifyUvRuntimeMatchesExisting(t *testing.T) {
 		t.Errorf("notify not rewritten to the new uv command:\n%s", s)
 	}
 }
+
+func TestHookFilesReferencedFromCommands(t *testing.T) {
+	s := &Settings{
+		Hooks: map[string][]HookEntry{
+			"PreToolUse": {{
+				Matcher: "Bash",
+				Hooks: []HookItem{
+					{Type: "command", Command: `/usr/bin/python3 "$HOME/.codex/hooks/pr-merge-guard.py"`},
+					{Type: "command", Command: `/usr/bin/python3 "$HOME/.codex/hooks/scout-block.py"`},
+				},
+			}},
+			"SessionStart": {{
+				Hooks: []HookItem{
+					{Type: "command", Command: `node "$HOME/.codex/hooks/lib/vd_paths.py"`},
+				},
+			}},
+		},
+	}
+	got := HookFilesReferenced(s)
+	want := map[string]bool{
+		"pr-merge-guard.py": true,
+		"scout-block.py":    true,
+		"lib/vd_paths.py":   true,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("HookFilesReferenced = %v, want %d entries", got, len(want))
+	}
+	for _, rel := range got {
+		if !want[rel] {
+			t.Errorf("unexpected ref %q in %v", rel, got)
+		}
+	}
+}

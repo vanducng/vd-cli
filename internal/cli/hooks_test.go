@@ -455,6 +455,58 @@ func TestInstallStatusLineIdempotent(t *testing.T) {
 
 // ── UnregisterHooks idempotency ───────────────────────────────────────────
 
+func TestExpandCodexHookFilesHealsReferencedManifestFiles(t *testing.T) {
+	manifest := []claudeconfig.Hook{
+		{File: "pr-merge-guard.py", Runtime: "python3", Event: "PreToolUse", Matcher: "Bash"},
+		{File: "dev-rules-reminder.py", Runtime: "python3", Event: "codex.UserPromptSubmit"},
+		{File: "lib/vd_paths.py", Lib: true},
+	}
+	existing := &claudeconfig.Settings{
+		Hooks: map[string][]claudeconfig.HookEntry{
+			"PreToolUse": {{
+				Matcher: "Bash",
+				Hooks: []claudeconfig.HookItem{
+					{Type: "command", Command: `/usr/bin/python3 "$HOME/.codex/hooks/pr-merge-guard.py"`},
+				},
+			}},
+		},
+	}
+	got := expandCodexHookFiles(manifest, existing)
+	want := map[string]bool{
+		"pr-merge-guard.py":     true,
+		"dev-rules-reminder.py": true,
+		"lib/vd_paths.py":       true,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("expandCodexHookFiles = %v, want %d files", got, len(want))
+	}
+	for _, f := range got {
+		if !want[f] {
+			t.Errorf("unexpected file %q in %v", f, got)
+		}
+	}
+}
+
+func TestExpandCodexHookFilesWithoutCodexEventsStillHeals(t *testing.T) {
+	manifest := []claudeconfig.Hook{
+		{File: "pr-merge-guard.py", Runtime: "python3", Event: "PreToolUse", Matcher: "Bash"},
+		{File: "lib/vd_paths.py", Lib: true},
+	}
+	existing := &claudeconfig.Settings{
+		Hooks: map[string][]claudeconfig.HookEntry{
+			"PreToolUse": {{
+				Hooks: []claudeconfig.HookItem{
+					{Type: "command", Command: `python3 "$HOME/.codex/hooks/pr-merge-guard.py"`},
+				},
+			}},
+		},
+	}
+	got := expandCodexHookFiles(manifest, existing)
+	if len(got) != 1 || got[0] != "pr-merge-guard.py" {
+		t.Fatalf("expandCodexHookFiles = %v, want only pr-merge-guard.py (no libs without codex.*)", got)
+	}
+}
+
 func TestUnregisterHooksIdempotent(t *testing.T) {
 	_, settingsPath := buildHookFixture(t)
 

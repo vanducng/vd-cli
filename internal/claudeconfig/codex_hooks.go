@@ -87,3 +87,45 @@ func UnregisterCodexHooks(s *Settings, hooks []Hook) {
 		}
 	}
 }
+
+// HookFilesReferenced returns hook paths after a "hooks/" segment in command
+// strings ("pr-merge-guard.py", "lib/vd_paths.py"). Used to heal missing Codex
+// hook files that hooks.json still points at.
+func HookFilesReferenced(s *Settings) []string {
+	if s == nil || s.Hooks == nil {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var out []string
+	for _, entries := range s.Hooks {
+		for _, e := range entries {
+			for _, item := range e.Hooks {
+				rel := hookPathFromCommand(item.Command)
+				if rel == "" || seen[rel] {
+					continue
+				}
+				seen[rel] = true
+				out = append(out, rel)
+			}
+		}
+	}
+	return out
+}
+
+func hookPathFromCommand(cmd string) string {
+	normalized := strings.ReplaceAll(cmd, `\`, `/`)
+	const marker = "hooks/"
+	idx := strings.LastIndex(normalized, marker)
+	if idx < 0 {
+		return ""
+	}
+	rest := normalized[idx+len(marker):]
+	if cut := strings.IndexAny(rest, "\"' \t\n\r;&|`"); cut >= 0 {
+		rest = rest[:cut]
+	}
+	rel := filepath.ToSlash(rest)
+	if rel == "" || strings.Contains(rel, "..") {
+		return ""
+	}
+	return rel
+}
